@@ -1,0 +1,14 @@
+{
+  "name": "car-sale-browser",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Browse car inventory from dealerships near you and filter for the car you want.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node --watch server.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
