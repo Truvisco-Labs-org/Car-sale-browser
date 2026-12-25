@@ -36,7 +36,6 @@ Each search uses 1 API call. The server caches each search for 10 minutes, so re
 - `public/app.js` — filters, search, results, pagination, URL state.
 - `.env.example` — environment settings.
 
-## API routes
+## API route
 
 - `GET /api/inventory?zip=33132&radius=50&make=Toyota&model=Camry&condition=used&priceMax=30000&milesMax=60000&sort=price_asc&page=1` — search listings.
-- `GET /api/status` — returns `{ "mode": "live" }` or `{ "mode": "demo" }`.

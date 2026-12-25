@@ -31,7 +31,7 @@ if (existsSync(envPath)) {
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '127.0.0.1';
-const API_KEY = (process.env.AUTO_DEV_KEY || process.env.AUTODEV_API_KEY || '').trim();
+const API_KEY = (process.env.AUTO_DEV_KEY || '').trim();
 const API_BASE = 'https://api.auto.dev/listings';
 const PAGE_LIMIT = 20; // Auto.dev Free plan caps ?limit= at 20
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes — saves free API calls
@@ -125,14 +125,11 @@ function normalizeListing(item) {
         ? v.miles
         : null;
   return {
-    vin: item.vin || v.vin || '',
     year: typeof v.year === 'number' ? v.year : null,
     make: cleanStr(v.make, 40),
     model: cleanStr(v.model, 60),
     trim: cleanStr(v.trim, 60),
-    bodyStyle: cleanStr(v.bodyStyle || v.type, 30),
     fuel: cleanStr(v.fuel, 30),
-    engine: cleanStr(v.engine, 80),
     transmission: cleanStr(v.transmission, 40),
     drivetrain: cleanStr(v.drivetrain, 20),
     price,
@@ -143,7 +140,6 @@ function normalizeListing(item) {
     state: cleanStr(r.state, 10),
     zip: cleanStr(r.zip, 10),
     image: typeof r.primaryImage === 'string' && r.primaryImage ? r.primaryImage : null,
-    photoCount: Number.isFinite(r.photoCount) ? r.photoCount : 0,
     vdp: typeof r.vdp === 'string' && r.vdp ? r.vdp : null,
     carfax: typeof r.carfaxUrl === 'string' && r.carfaxUrl ? r.carfaxUrl : null,
   };
@@ -294,14 +290,12 @@ const DEMO_LISTINGS = (() => {
     const cpo = used && age <= 4 && rnd() < 0.35;
     const dealer = DEMO_DEALERS[Math.floor(rnd() * DEMO_DEALERS.length)];
     out.push({
-      vin: `DEMO${String(i + 1).padStart(13, '0')}`,
       year,
       make: cat.make,
       model: cat.model,
       trim,
       bodyStyle: cat.body,
       fuel: cat.fuel,
-      engine: '',
       transmission: 'Automatic',
       drivetrain: cat.body === 'SUV' || cat.body === 'Truck' ? 'AWD' : 'FWD',
       price,
@@ -311,10 +305,6 @@ const DEMO_LISTINGS = (() => {
       city: dealer.city,
       state: dealer.state,
       zip: dealer.zip,
-      image: null,
-      photoCount: 0,
-      vdp: null,
-      carfax: null,
       listedDays: Math.floor(rnd() * 60),
     });
   }
@@ -350,10 +340,25 @@ function searchDemo(f) {
 
   const total = rows.length;
   const start = (f.page - 1) * f.limit;
-  const pageRows = rows.slice(start, start + f.limit).map((r) => {
-    const { listedDays, ...rest } = r;
-    return rest;
-  });
+  const pageRows = rows.slice(start, start + f.limit).map((r) => ({
+    year: r.year,
+    make: r.make,
+    model: r.model,
+    trim: r.trim,
+    fuel: r.fuel,
+    transmission: r.transmission,
+    drivetrain: r.drivetrain,
+    price: r.price,
+    miles: r.miles,
+    condition: r.condition,
+    dealer: r.dealer,
+    city: r.city,
+    state: r.state,
+    zip: r.zip,
+    image: null,
+    vdp: null,
+    carfax: null,
+  }));
   return {
     source: 'demo',
     total,
@@ -369,12 +374,6 @@ const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.ico': 'image/x-icon',
-  '.txt': 'text/plain; charset=utf-8',
 };
 
 function sendJson(res, status, payload) {
@@ -439,10 +438,6 @@ const server = createServer(async (req, res) => {
         console.error('Unexpected inventory error:', err);
         return sendJson(res, 500, { error: 'Unexpected server error. Check the server log.' });
       }
-    }
-
-    if (pathname === '/api/status') {
-      return sendJson(res, 200, { mode: API_KEY ? 'live' : 'demo' });
     }
 
     if (req.method !== 'GET' && req.method !== 'HEAD') {

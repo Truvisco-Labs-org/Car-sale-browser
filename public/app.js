@@ -48,9 +48,7 @@
     total: null,
     page: 1,
     limit: 20,
-    loading: false,
     requestId: 0,
-    hasSearched: false,
   };
 
   function digitsOnly(v) {
@@ -83,7 +81,7 @@
   function collectFilters(page) {
     return {
       zip: digitsOnly(els.zip.value).slice(0, 5),
-      radius: els.radius.value,
+      radius: els.radius.value || '50',
       make: els.make.value.trim(),
       model: els.model.value.trim(),
       body: els.body.value,
@@ -93,7 +91,7 @@
       priceMin: digitsOnly(els.priceMin.value),
       priceMax: digitsOnly(els.priceMax.value),
       milesMax: els.milesMax.value,
-      sort: els.sort.value,
+      sort: els.sort.value || 'newest',
       page: page || 1,
     };
   }
@@ -121,24 +119,16 @@
     var p = new URLSearchParams(window.location.search);
     var zip = digitsOnly(p.get('zip') || '').slice(0, 5);
     if (zip.length === 5) f.zip = zip;
-    var keys = ['radius', 'make', 'model', 'body', 'condition', 'fuel', 'yearMin', 'priceMin', 'priceMax', 'milesMax', 'sort'];
-    keys.forEach(function (k) {
-      var v = p.get(k);
+    ['radius', 'make', 'model', 'body', 'condition', 'fuel', 'yearMin', 'priceMin', 'priceMax', 'milesMax', 'sort'].forEach(function (k) {
+      var v = (p.get(k) || '').trim();
       if (v) f[k] = v;
     });
-    // Trust the controls for constrained selects/radios.
-    var tmp = collectFilters(1);
-    var allowed = {
-      radius: ['10', '25', '50', '100', '150', '250'],
-      body: ['', 'SUV', 'Car', 'Truck', 'Minivan', 'Van'],
-      condition: ['', 'new', 'used', 'cpo'],
-      fuel: ['', 'Gasoline', 'Hybrid', 'Plug-In Hybrid', 'Electric', 'Diesel'],
-      sort: ['newest', 'price_asc', 'price_desc', 'miles_asc', 'year_desc'],
-    };
-    Object.keys(allowed).forEach(function (k) {
-      if (allowed[k].indexOf(f[k]) === -1) f[k] = tmp[k];
-    });
-    return f;
+    // Write values into the controls, then read them back. Unknown option values fall back to defaults.
+    syncInputs(f);
+    var clean = collectFilters(1);
+    clean.zip = f.zip;
+    syncInputs(clean);
+    return clean;
   }
 
   function writeUrl(f) {
@@ -264,31 +254,41 @@
     setSource(isDemo ? 'demo' : 'live');
 
     var listings = Array.isArray(data.listings) ? data.listings : [];
-    var near = 'within ' + state.filters.radius + ' miles of ' + state.filters.zip;
 
     if (state.total != null) {
       els.resultsTitle.textContent = num.format(state.total) + ' ' + (state.total === 1 ? 'car' : 'cars') + ' found';
     } else {
-      els.resultsTitle.textContent = 'Cars ' + near;
+      els.resultsTitle.textContent = 'Cars within ' + state.filters.radius + ' miles of ' + state.filters.zip;
     }
 
     var totalPages =
       state.total != null ? Math.max(1, Math.ceil(state.total / state.limit)) : null;
     var metaParts = ['Near ' + state.filters.zip + ' · ' + state.filters.radius + ' miles'];
-    if (totalPages != null) metaParts.push('Page ' + state.page + ' of ' + totalPages);
-    else if (state.page > 1) metaParts.push('Page ' + state.page);
+    if (totalPages != null && state.page <= totalPages) metaParts.push('Page ' + state.page + ' of ' + totalPages);
+    else if (totalPages == null && state.page > 1) metaParts.push('Page ' + state.page);
     metaParts.push(isDemo ? 'Sample data' : 'Live dealer inventory');
     els.resultsMeta.textContent = metaParts.join(' · ');
 
     if (!listings.length) {
       els.grid.setAttribute('aria-busy', 'false');
+      els.pagination.innerHTML = '';
+      if (state.page > 1) {
+        els.grid.innerHTML =
+          '<div class="state-card">' +
+            '<h3>No more cars on this page</h3>' +
+            '<p>This page is past the end of the results.</p>' +
+            '<button type="button" class="btn btn-ghost" id="firstPageBtn">Back to page 1</button>' +
+          '</div>';
+        var firstBtn = $('#firstPageBtn');
+        if (firstBtn) firstBtn.addEventListener('click', function () { runSearch(1); });
+        return;
+      }
       els.grid.innerHTML =
         '<div class="state-card">' +
           '<h3>No cars match these filters</h3>' +
           '<p>Try a larger distance, a higher budget, or fewer filters.</p>' +
           '<button type="button" class="btn btn-ghost" id="emptyReset">Clear filters</button>' +
         '</div>';
-      els.pagination.innerHTML = '';
       var btn = $('#emptyReset');
       if (btn) btn.addEventListener('click', clearFilters);
       return;
@@ -376,8 +376,6 @@
     showFormError('');
 
     state.filters = f;
-    state.hasSearched = true;
-    state.loading = true;
     var requestId = ++state.requestId;
 
     writeUrl(f);
@@ -396,7 +394,6 @@
       })
       .then(function (result) {
         if (requestId !== state.requestId) return;
-        state.loading = false;
         if (!result.ok) {
           renderError(result.body && result.body.error ? result.body.error : 'The server returned an error (' + result.status + ').');
           return;
@@ -405,7 +402,6 @@
       })
       .catch(function () {
         if (requestId !== state.requestId) return;
-        state.loading = false;
         renderError('Could not reach the local server. Make sure it is running, then try again.');
       });
   }
@@ -433,7 +429,7 @@
   els.resetBtn.addEventListener('click', clearFilters);
 
   els.sort.addEventListener('change', function () {
-    if (state.hasSearched || els.zip.value) runSearch(1);
+    if (/^\d{5}$/.test(els.zip.value)) runSearch(1);
   });
 
   els.zip.addEventListener('input', function () {
@@ -460,23 +456,22 @@
 
   // --- Boot -----------------------------------------------------------------
   (function boot() {
-    var fromUrl = filtersFromUrl();
-    var hasZipInUrl = /^\d{5}$/.test(fromUrl.zip);
-    if (!hasZipInUrl) {
+    var f = filtersFromUrl();
+    if (!/^\d{5}$/.test(f.zip)) {
       try {
         var saved = localStorage.getItem('csb:zip') || '';
-        if (/^\d{5}$/.test(saved)) fromUrl.zip = saved;
-      } catch (e) { /* ignore */ }
+        if (/^\d{5}$/.test(saved)) {
+          f.zip = saved;
+          els.zip.value = saved;
+        }
+      } catch (e) { /* storage can be blocked */ }
     }
-    syncInputs(fromUrl);
 
     var p = new URLSearchParams(window.location.search);
     var page = Number(p.get('page'));
-    var original = collectFilters(Number.isFinite(page) && page > 1 ? page : 1);
 
-    if (original.zip && original.zip.length === 5 && (hasZipInUrl || state.hasSearched === false)) {
-      // Auto-run if a ZIP is known (from the URL or a previous visit).
-      runSearch(original.page);
+    if (/^\d{5}$/.test(f.zip)) {
+      runSearch(Number.isFinite(page) && page > 1 ? page : 1);
     } else {
       setSource('idle');
       els.resultsMeta.textContent = 'Enter your ZIP code above to start.';
